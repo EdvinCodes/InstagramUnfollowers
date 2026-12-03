@@ -14,7 +14,8 @@ A pending follow request is no longer marked cancelled unless Instagram confirms
 
 ### Install
 
-1. Use the [landing page](https://edvincodes.github.io/InstagramUnfollowers/) once Pages deploys `content.js?v=9.1.1`
+1. Download `dist.zip` below → Load unpacked in `chrome://extensions`
+2. Or use the [landing page](https://edvincodes.github.io/InstagramUnfollowers/) once Pages deploys `content.js?v=9.1.1`
 
 ## Español
 
@@ -28,4 +29,5 @@ A pending follow request is no longer marked cancelled unless Instagram confirms
 
 ### Instalar
 
-1. Usa la [página oficial](https://edvincodes.github.io/InstagramUnfollowers/) cuando Pages publique `content.js?v=9.1.1`
+1. Descarga `dist.zip` → Cargar descomprimida en `chrome://extensions`
+2. O usa la [página oficial](https://edvincodes.github.io/InstagramUnfollowers/) cuando Pages publique `content.js?v=9.1.1`
