@@ -6,7 +6,9 @@ import {
   parseFriendshipStatus,
   parseInstagramGraphql,
   readIgWebConfig,
+  readRelationshipCleared,
   readWebSessionTokens,
+  resolveDestroyConfirmation,
 } from './growthApi';
 
 describe('parseFriendshipStatus', () => {
@@ -61,6 +63,68 @@ describe('didFriendshipActionSucceed', () => {
     expect(didFriendshipActionSucceed('destroy', '{"message":"feedback_required","status":"fail"}')).toBe(
       false,
     );
+  });
+
+  it('does not treat a destroy with only following false as success', () => {
+    expect(
+      didFriendshipActionSucceed('destroy', '{"status":"ok","friendship_status":{"following":false}}'),
+    ).toBeNull();
+  });
+});
+
+describe('readRelationshipCleared', () => {
+  it('is true only when both flags are false', () => {
+    expect(readRelationshipCleared({ following: false, outgoing_request: false })).toBe(true);
+    expect(readRelationshipCleared({ following: true, outgoing_request: false })).toBe(false);
+    expect(readRelationshipCleared({ following: false, outgoing_request: true })).toBe(false);
+  });
+
+  it('is unknown when a flag is missing', () => {
+    expect(readRelationshipCleared({ following: false })).toBeNull();
+    expect(readRelationshipCleared({ status: 'ok' })).toBeNull();
+  });
+});
+
+describe('resolveDestroyConfirmation', () => {
+  it('does not confirm a cancel from following-list absence when show is incomplete', () => {
+    expect(
+      resolveDestroyConfirmation({
+        purpose: 'cancel',
+        reported: null,
+        shownCleared: null,
+        stillInFollowing: false,
+      }),
+    ).toBe('unknown');
+  });
+
+  it('confirms an unfollow when the account is gone from the following list', () => {
+    expect(
+      resolveDestroyConfirmation({
+        purpose: 'unfollow',
+        reported: null,
+        shownCleared: null,
+        stillInFollowing: false,
+      }),
+    ).toBe('yes');
+  });
+
+  it('trusts a complete show over the following list', () => {
+    expect(
+      resolveDestroyConfirmation({
+        purpose: 'cancel',
+        reported: null,
+        shownCleared: true,
+        stillInFollowing: null,
+      }),
+    ).toBe('yes');
+    expect(
+      resolveDestroyConfirmation({
+        purpose: 'unfollow',
+        reported: null,
+        shownCleared: false,
+        stillInFollowing: false,
+      }),
+    ).toBe('no');
   });
 });
 

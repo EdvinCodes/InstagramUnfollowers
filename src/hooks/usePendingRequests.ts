@@ -1,7 +1,9 @@
 import { useCallback, useRef } from 'preact/hooks';
 import {
   cancelFollowRequest,
+  fetchFriendshipStatus,
   type FriendshipStatus,
+  type RelationshipFlags,
 } from '../utils/growthApi';
 import { lookupUserByUsername } from '../utils/igUserLookup';
 import type { PendingLogEntry, PendingRequestUser } from '../model/pending-request';
@@ -30,6 +32,8 @@ export function usePendingRequests(
   getState: () => State,
   timings: Timings,
 ) {
+  const timingsRef = useRef(timings);
+  timingsRef.current = timings;
   const stopSignal = useRef({ stopped: false });
   const isStopped = useCallback(() => stopSignal.current.stopped, []);
 
@@ -172,24 +176,32 @@ export function usePendingRequests(
           return !isStopped();
         };
 
+        const accountChanged = (): boolean => {
+          try {
+            assertSameViewer(viewerId);
+            return false;
+          } catch (error) {
+            if (isAccountChangedError(error)) {
+              abortedByAccountChange = true;
+              return true;
+            }
+            throw error;
+          }
+        };
+
         for (const user of usersToCancel) {
           await waitIfPaused();
           if (isStopped()) {
             break;
           }
 
-          try {
-            assertSameViewer(viewerId);
-          } catch (error) {
-            if (isAccountChangedError(error)) {
-              abortedByAccountChange = true;
-              break;
-            }
-            throw error;
+          if (accountChanged()) {
+            break;
           }
 
           let lookupId: string | null = null;
           let friendship: FriendshipStatus | null = null;
+          let flags: RelationshipFlags | null = null;
           let handled = false;
           let aborted = false;
 
@@ -247,23 +259,71 @@ export function usePendingRequests(
               aborted = true;
               break;
             }
+            if (accountChanged()) {
+              aborted = true;
+              break;
+            }
 
-            if (friendship?.following) {
+            if (flags === null) {
+              flags = friendship
+                ? { following: friendship.following, outgoingRequest: friendship.outgoingRequest }
+                : null;
+            }
+            if (!flags) {
+              const shown = await fetchFriendshipStatus(lookupId);
+              if (accountChanged()) {
+                aborted = true;
+                break;
+              }
+              if (
+                shown.failure === 'rate_limited' ||
+                shown.failure === 'action_blocked' ||
+                shown.failure === 'soft_block' ||
+                isRateLimitResponse(shown.status)
+              ) {
+                if (!(await backoffAndRetry())) {
+                  aborted = true;
+                  break;
+                }
+                continue;
+              }
+              flags = shown.flags;
+            }
+
+            const markSkipped = (text: string, remember: boolean) => {
               skipped += 1;
               processed += 1;
-              addCancelledUsernames([user.username]);
-              addResult('skip', user.username, t('pendingSkipAccepted')(user.username));
+              if (remember) {
+                addCancelledUsernames([user.username]);
+              }
+              addResult('skip', user.username, text);
               patch({
                 processedCount: processed,
                 skippedCount: skipped,
                 percentage: Math.floor((processed / usersToCancel.length) * 100),
               });
               handled = true;
+            };
+
+            if (flags?.following === true) {
+              markSkipped(t('pendingSkipAccepted')(user.username), true);
+              break;
+            }
+            if (flags?.following === false && flags.outgoingRequest === false) {
+              markSkipped(t('pendingSkipGone')(user.username), true);
+              break;
+            }
+            if (!(flags?.following === false && flags.outgoingRequest === true)) {
+              markSkipped(t('pendingSkipLookup')(user.username), false);
               break;
             }
 
             setStatus(t('pendingCancelling')(user.username));
             const result = await cancelFollowRequest(lookupId, user.username);
+            if (accountChanged()) {
+              aborted = true;
+              break;
+            }
 
             if (
               result.failure === 'rate_limited' ||
@@ -322,12 +382,13 @@ export function usePendingRequests(
 
           // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- abortedByRateLimit is set inside the backoffAndRetry closure
           if (processed < usersToCancel.length && !isStopped() && !abortedByRateLimit && !abortedBecauseIgnored) {
+            const pace = timingsRef.current;
             if (processed % 5 === 0) {
               setStatus(t('pendingCooldown'));
-              await interruptibleSleep(timings.timeToWaitAfterFiveUnfollows);
+              await interruptibleSleep(pace.timeToWaitAfterFiveUnfollows);
             } else {
-              const jitter = Math.floor(Math.random() * (timings.timeBetweenUnfollows * 0.2));
-              await interruptibleSleep(timings.timeBetweenUnfollows + jitter);
+              const jitter = Math.floor(Math.random() * (pace.timeBetweenUnfollows * 0.2));
+              await interruptibleSleep(pace.timeBetweenUnfollows + jitter);
             }
           }
         }
@@ -354,7 +415,7 @@ export function usePendingRequests(
                 : t('pendingCompleted'),
       });
     },
-    [addResult, getState, isStopped, patch, setStatus, timings],
+    [addResult, getState, isStopped, patch, setStatus],
   );
 
   return {

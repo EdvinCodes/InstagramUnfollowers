@@ -79,4 +79,37 @@ describe('parsePendingFollowRequests', () => {
   it('returns an empty list for blank input', () => {
     expect(parsePendingFollowRequests('   ')).toEqual([]);
   });
+
+  it('reads the username from an /_u/ profile url', () => {
+    const json = JSON.stringify({
+      relationships_follow_requests_sent: [
+        {
+          string_list_data: [
+            { href: 'https://www.instagram.com/_u/sofi.mendez.00', timestamp: 1720000002 },
+          ],
+        },
+      ],
+    });
+    expect(parsePendingFollowRequests(json)).toEqual([
+      { username: 'sofi.mendez.00', fullName: 'sofi.mendez.00', requestedAt: '1720000002' },
+    ]);
+  });
+
+  it('prefers the profile url when value names a different account', () => {
+    const json = JSON.stringify({
+      relationships_follow_requests_sent: [
+        {
+          title: 'Sofia',
+          string_list_data: [
+            {
+              href: 'https://www.instagram.com/sofi.mendez.00',
+              value: 'sofia',
+              timestamp: 1720000003,
+            },
+          ],
+        },
+      ],
+    });
+    expect(parsePendingFollowRequests(json)[0]?.username).toBe('sofi.mendez.00');
+  });
 });

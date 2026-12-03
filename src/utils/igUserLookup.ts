@@ -1,11 +1,12 @@
 import {
   getCurrentUserId,
+  getUserBrief,
   parseFriendshipStatus,
   type FriendshipStatus,
 } from './growthApi';
 import { igFetchJson } from './igClient';
 import { searchOwnFollowing } from './igListsApi';
-import { extractUserIdFromProfileHtml } from './igProfileLookup';
+import { extractUnboundProfileIds, extractUserIdFromProfileHtml } from './igProfileLookup';
 import { readCachedUserId, writeCachedUserId } from './pendingStorage';
 
 export interface UserLookupResult {
@@ -93,11 +94,22 @@ async function lookupViaProfilePage(username: string): Promise<UserLookupResult 
     return null;
   }
   const html = await res.text();
-  const id = extractUserIdFromProfileHtml(html, username);
-  if (!id) {
-    return null;
+  const boundId = extractUserIdFromProfileHtml(html, username);
+  if (boundId) {
+    return { id: boundId, status: 200, friendship: null };
   }
-  return { id, status: 200, friendship: null };
+
+  const viewerId = getCurrentUserId();
+  for (const candidate of extractUnboundProfileIds(html)) {
+    if (candidate === viewerId) {
+      continue;
+    }
+    const brief = await getUserBrief(candidate);
+    if (brief && brief.username.toLowerCase() === username.toLowerCase()) {
+      return { id: brief.id, status: 200, friendship: null };
+    }
+  }
+  return null;
 }
 
 async function lookupViaWebProfileInfo(username: string): Promise<UserLookupResult> {

@@ -124,6 +124,8 @@ export const useScanner = (timings: Timings) => {
     report: EMPTY_SCAN_REPORT,
   });
 
+  const timingsRef = useRef(timings);
+  timingsRef.current = timings;
   const isPausedRef = useRef<boolean>(false);
   const [isPausedUI, setIsPausedUI] = useState(false);
   const shouldStopRef = useRef<boolean>(false);
@@ -206,11 +208,11 @@ export const useScanner = (timings: Timings) => {
       // every five pages. `factor` stretches it on very long followers lists.
       const pacingSleep = async (pagesFetched: number, factor: number) => {
         await pauseFor(Math.floor(Math.random() * 1500) + 500);
-        const base = timings.timeBetweenSearchCycles;
+        const base = timingsRef.current.timeBetweenSearchCycles;
         await pauseFor((Math.floor(Math.random() * base * 0.3) + base) * factor);
         if (pagesFetched % 5 === 0) {
           const jitter = Math.random() * 10000 - 5000;
-          const cooldownMs = Math.max(0, timings.timeToWaitAfterFiveSearchCycles * factor + jitter);
+          const cooldownMs = Math.max(0, timingsRef.current.timeToWaitAfterFiveSearchCycles * factor + jitter);
           setStatus(t('statusCoolingDown')(Math.round(cooldownMs / 1000)));
           await pauseFor(cooldownMs);
         }
@@ -330,7 +332,7 @@ export const useScanner = (timings: Timings) => {
             pageCap: pageCapFor(followersTotal, FOLLOWERS_PAGE_SAFETY_LIMIT),
           },
           walkDeps(
-            cursor => fetchFollowersPage(viewerId, cursor, timings.usersPerSearchCycle),
+            cursor => fetchFollowersPage(viewerId, cursor, timingsRef.current.usersPerSearchCycle),
             onFollowersPage,
             () => pacingFactorFor(followerNames.size),
             (cursor, pagesFetched) => {
@@ -404,7 +406,7 @@ export const useScanner = (timings: Timings) => {
         const followingWalk = await walkList(
           { startCursor: null, pageCap: pageCapFor(followingTotal, FOLLOWING_PAGE_SAFETY_LIMIT) },
           walkDeps(
-            cursor => fetchFollowingPage(viewerId, cursor, timings.usersPerSearchCycle),
+            cursor => fetchFollowingPage(viewerId, cursor, timingsRef.current.usersPerSearchCycle),
             onFollowingPage,
             () => 1,
           ),
@@ -457,7 +459,7 @@ export const useScanner = (timings: Timings) => {
         releaseWork();
       }
     },
-    [timings],
+    [],
   );
 
   return {

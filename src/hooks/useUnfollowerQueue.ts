@@ -25,6 +25,8 @@ export const useUnfollowerQueue = (timings: Timings) => {
     statusMessage: t('statusReadyToUnfollow'),
   });
 
+  const timingsRef = useRef(timings);
+  timingsRef.current = timings;
   const isPausedRef = useRef<boolean>(false);
   const [isPausedUI, setIsPausedUI] = useState(false);
   const shouldStopRef = useRef<boolean>(false);
@@ -164,12 +166,13 @@ export const useUnfollowerQueue = (timings: Timings) => {
 
           // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
           if (counter < usersToUnfollow.length && !shouldStopRef.current) {
-            const jitter = Math.floor(Math.random() * (timings.timeBetweenUnfollows * 0.2));
-            const waitTime = timings.timeBetweenUnfollows + jitter;
+            const pace = timingsRef.current;
+            const jitter = Math.floor(Math.random() * (pace.timeBetweenUnfollows * 0.2));
+            const waitTime = pace.timeBetweenUnfollows + jitter;
 
             if (counter % 5 === 0) {
               setUnfollowerState(prev => ({ ...prev, statusMessage: t('statusWaitingCooldown') }));
-              await sleep(timings.timeToWaitAfterFiveUnfollows);
+              await sleep(pace.timeToWaitAfterFiveUnfollows);
             } else {
               await sleep(waitTime);
             }
@@ -193,7 +196,7 @@ export const useUnfollowerQueue = (timings: Timings) => {
                 : t('statusCompleted'),
       }));
     },
-    [timings],
+    [],
   );
 
   return {

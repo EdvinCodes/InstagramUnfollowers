@@ -59,7 +59,7 @@ function decodeHtml(value: string): string {
 }
 
 function usernameFromHref(href: string): string | null {
-  const match = href.match(/instagram\.com\/([a-zA-Z0-9._]+)/i);
+  const match = href.match(/instagram\.com\/(?:_u\/)?([a-zA-Z0-9._]+)/i);
   if (!match) {
     return null;
   }
@@ -119,20 +119,18 @@ function usernameFromJsonEntry(entry: unknown): { username: string; requestedAt?
     return null;
   }
   const record = entry as Record<string, unknown>;
-  if (typeof record.value === 'string' && isPendingUsername(record.value)) {
-    return {
-      username: normalizePendingUsername(record.value),
-      requestedAt: typeof record.timestamp === 'number' ? String(record.timestamp) : undefined,
-    };
-  }
+  const requestedAt = typeof record.timestamp === 'number' ? String(record.timestamp) : undefined;
   if (typeof record.href === 'string') {
     const username = usernameFromHref(record.href);
     if (username) {
-      return {
-        username,
-        requestedAt: typeof record.timestamp === 'number' ? String(record.timestamp) : undefined,
-      };
+      return { username, requestedAt };
     }
+  }
+  if (typeof record.value === 'string' && isPendingUsername(record.value)) {
+    return {
+      username: normalizePendingUsername(record.value),
+      requestedAt,
+    };
   }
   return null;
 }

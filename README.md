@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Built with](https://img.shields.io/badge/Built%20with-Preact%20%26%20TypeScript-blueviolet)](https://preactjs.com/)
 [![Works with](https://img.shields.io/badge/Instagram-Compatible-E1306C.svg)](https://www.instagram.com/)
-[![Version](https://img.shields.io/badge/version-9.1.0-brightgreen.svg)](https://github.com/edvincodes/InstagramUnfollowers/releases)
+[![Version](https://img.shields.io/badge/version-9.1.1-brightgreen.svg)](https://github.com/edvincodes/InstagramUnfollowers/releases)
 
 [🇺🇸 English](#-english-version) | [🇪🇸 Español](#-versión-en-español) | [🇹🇷 Türkçe](#-türkçe-sürüm)
 
@@ -15,6 +15,8 @@
 ## 🇺🇸 English Version
 
 **The safest, most advanced Instagram Unfollowers tracker.** See who doesn't follow you back, detect ghost accounts with a 0-100 Ghost Score, export PDF health reports, and grow your audience — **100% locally in your browser**, no password required.
+
+> **🚀 v9.1.1:** A pending cancel counts only when Instagram confirms the request is gone. Profile ids are used only when they belong to that username.
 
 > **🚀 v9.1.0:** Instagram's Oct/Nov 2026 client headers are wired end-to-end. Soft-blocks retry, long follower lists can resume, and unfollow uses destroy with GraphQL fallback — without publishing incomplete scans.
 
@@ -136,6 +138,8 @@
 ## 🇪🇸 Versión en Español
 
 **El rastreador de Instagram Unfollowers más seguro y avanzado.** Descubre quién no te sigue de vuelta, detecta cuentas fantasma con una Ghost Score de 0-100, exporta reportes PDF y haz crecer tu audiencia — **100% en local en tu navegador**, sin contraseña.
+
+> **🚀 v9.1.1:** Una cancelación pendiente solo cuenta cuando Instagram confirma que la solicitud ya no existe. Los ids del perfil se usan solo si pertenecen a ese usuario.
 
 > **🚀 v9.1.0:** Cabeceras del cliente Oct/Nov 2026 de punta a punta. Soft-blocks con reintento, listas largas reanudables, y unfollow con destroy + GraphQL de respaldo — sin publicar escaneos incompletos.
 
@@ -380,6 +384,6 @@ Esta herramienta es un proyecto independiente y no está afiliada, asociada, aut
 
 ## ❤️ Credits
 
-Developed with ❤️ by **Edvin**. **v9.1.0 — Survives Instagram's Oct/Nov 2026 client breakages.**
+Developed with ❤️ by **Edvin**. **v9.1.1 — A pending cancel counts only when Instagram confirms it.**
 
 Licensed under the [MIT License](https://www.google.com/search?q=LICENSE).

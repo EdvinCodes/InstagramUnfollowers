@@ -235,14 +235,154 @@ export async function getUserBrief(userId: string): Promise<IgUserBrief | null> 
   }
 }
 
+export interface RelationshipFlags {
+  following: boolean | null;
+  outgoingRequest: boolean | null;
+}
+
+function relationshipSource(json: unknown): Record<string, unknown> | null {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) {
+    return null;
+  }
+  const record = json as Record<string, unknown>;
+  const nested = record.friendship_status;
+  const source =
+    nested && typeof nested === 'object' && !Array.isArray(nested)
+      ? (nested as Record<string, unknown>)
+      : record;
+  if (!('following' in source) && !('outgoing_request' in source)) {
+    return null;
+  }
+  return source;
+}
+
+/** A missing boolean stays null. It is not the same as false. */
+export function readRelationshipFlags(json: unknown): RelationshipFlags | null {
+  const source = relationshipSource(json);
+  if (!source) {
+    return null;
+  }
+  return {
+    following: typeof source.following === 'boolean' ? source.following : null,
+    outgoingRequest: typeof source.outgoing_request === 'boolean' ? source.outgoing_request : null,
+  };
+}
+
+/**
+ * true only when both following and outgoing_request are boolean false.
+ * false when either is true. null when the answer does not cover both.
+ */
+export function readRelationshipCleared(json: unknown): boolean | null {
+  const flags = readRelationshipFlags(json);
+  if (!flags) {
+    return null;
+  }
+  if (flags.following === true || flags.outgoingRequest === true) {
+    return false;
+  }
+  if (flags.following === false && flags.outgoingRequest === false) {
+    return true;
+  }
+  return null;
+}
+
+export type DestroyPurpose = 'unfollow' | 'cancel';
+
+/**
+ * A pending request is never in the following list, so that list can confirm
+ * an unfollow and must not confirm a cancel.
+ */
+export function resolveDestroyConfirmation(input: {
+  purpose: DestroyPurpose;
+  reported: boolean | null;
+  shownCleared: boolean | null;
+  stillInFollowing: boolean | null;
+}): 'yes' | 'no' | 'unknown' {
+  if (input.reported === true) {
+    return 'yes';
+  }
+  if (input.reported === false) {
+    return 'no';
+  }
+  if (input.shownCleared === true) {
+    return 'yes';
+  }
+  if (input.shownCleared === false) {
+    return 'no';
+  }
+  if (input.purpose === 'unfollow') {
+    if (input.stillInFollowing === true) {
+      return 'no';
+    }
+    if (input.stillInFollowing === false) {
+      return 'yes';
+    }
+  }
+  return 'unknown';
+}
+
+type ClearedSearch = 'miss' | 'partial' | 'yes' | 'no';
+
+function searchRelationshipCleared(node: unknown, depth: number): ClearedSearch {
+  if (depth > 12 || !node || typeof node !== 'object') {
+    return 'miss';
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = searchRelationshipCleared(item, depth + 1);
+      if (found !== 'miss') {
+        return found;
+      }
+    }
+    return 'miss';
+  }
+  const flags = readRelationshipFlags(node);
+  if (flags) {
+    if (flags.following === true || flags.outgoingRequest === true) {
+      return 'no';
+    }
+    if (flags.following === false && flags.outgoingRequest === false) {
+      return 'yes';
+    }
+    return 'partial';
+  }
+  for (const value of Object.values(node as Record<string, unknown>)) {
+    const found = searchRelationshipCleared(value, depth + 1);
+    if (found !== 'miss') {
+      return found;
+    }
+  }
+  return 'miss';
+}
+
+/** Deep read of a mutation payload. Partial flags are unknown, not success. */
+export function findRelationshipCleared(node: unknown): boolean | null {
+  const found = searchRelationshipCleared(node, 0);
+  if (found === 'yes') {
+    return true;
+  }
+  if (found === 'no') {
+    return false;
+  }
+  return null;
+}
+
 export async function fetchFriendshipStatus(
   userId: string,
-): Promise<{ status: number; friendship: FriendshipStatus | null; failure: IgFailure | null }> {
+): Promise<{
+  status: number;
+  friendship: FriendshipStatus | null;
+  failure: IgFailure | null;
+  cleared: boolean | null;
+  flags: RelationshipFlags | null;
+}> {
   const res = await igFetchJson(`https://www.instagram.com/api/v1/friendships/show/${userId}/`);
   return {
     status: res.status,
     friendship: parseFriendshipStatus(res.json),
     failure: res.failure,
+    cleared: readRelationshipCleared(res.json),
+    flags: readRelationshipFlags(res.json),
   };
 }
 
@@ -304,13 +444,7 @@ export function didFriendshipActionSucceed(action: FriendshipAction, body: strin
     }
     return following === true || outgoing === true;
   }
-  if (following === null && outgoing === null) {
-    return null;
-  }
-  if (following === true || outgoing === true) {
-    return false;
-  }
-  return true;
+  return readRelationshipCleared(json);
 }
 
 export function findFriendshipInPayload(node: unknown, depth = 0): FriendshipStatus | null {
@@ -346,6 +480,7 @@ async function confirmDestroyed(
   userId: string,
   username: string | undefined,
   body: string,
+  purpose: DestroyPurpose,
 ): Promise<'yes' | 'no' | 'rate' | 'unknown'> {
   const reported = didFriendshipActionSucceed('destroy', body);
   if (reported === true) {
@@ -354,29 +489,29 @@ async function confirmDestroyed(
   if (reported === false) {
     return 'no';
   }
-  if (username) {
-    const stillThere = await isStillInFollowingList(userId, username);
-    if (stillThere === true) {
-      return 'no';
-    }
-    if (stillThere === false) {
-      return 'yes';
-    }
-  }
+
   const shown = await fetchFriendshipStatus(userId);
   if (shown.failure === 'rate_limited' || shown.failure === 'soft_block') {
     return 'rate';
   }
-  if (!shown.friendship) {
-    return 'unknown';
+
+  let stillInFollowing: boolean | null = null;
+  if (shown.cleared === null && purpose === 'unfollow' && username) {
+    stillInFollowing = await isStillInFollowingList(userId, username);
   }
-  return !shown.friendship.following && !shown.friendship.outgoingRequest ? 'yes' : 'no';
+  return resolveDestroyConfirmation({
+    purpose,
+    reported,
+    shownCleared: shown.cleared,
+    stillInFollowing,
+  });
 }
 
 async function postFriendshipAction(
   action: FriendshipAction,
   userId: string,
   username?: string,
+  purpose: DestroyPurpose = 'unfollow',
 ): Promise<FriendshipMutationResult> {
   const tokens = await getWebSessionTokens();
   if (!tokens) {
@@ -436,7 +571,7 @@ async function postFriendshipAction(
     return { ok: false, status: res.status, body, failure: 'failed', ignored: true };
   }
 
-  const verdict = await confirmDestroyed(userId, username, body);
+  const verdict = await confirmDestroyed(userId, username, body, purpose);
   if (verdict === 'rate') {
     return { ok: false, status: 429, body, failure: 'rate_limited' };
   }
@@ -460,7 +595,7 @@ async function destroyRelationship(
   username: string | undefined,
   purpose: 'unfollow' | 'cancel',
 ): Promise<FriendshipMutationResult> {
-  const primary = await postFriendshipAction('destroy', userId, username);
+  const primary = await postFriendshipAction('destroy', userId, username, purpose);
   if (primary.ok) {
     return primary;
   }
@@ -519,9 +654,12 @@ async function destroyRelationship(
     };
   }
 
-  const reported = findFriendshipInPayload(res.json);
-  if (reported && (reported.following || reported.outgoingRequest)) {
+  const cleared = findRelationshipCleared(res.json);
+  if (cleared === false) {
     return { ok: false, status: res.status, body, failure: 'failed', ignored: true };
+  }
+  if (cleared === true) {
+    return { ok: true, status: res.status, body, failure: null };
   }
   if (purpose === 'unfollow' && username) {
     const stillThere = await isStillInFollowingList(userId, username);
@@ -532,11 +670,8 @@ async function destroyRelationship(
       return { ok: true, status: res.status, body, failure: null };
     }
   }
-  if (reported && !reported.following && !reported.outgoingRequest) {
-    return { ok: true, status: res.status, body, failure: null };
-  }
   const shown = await fetchFriendshipStatus(userId);
-  if (shown.friendship && !shown.friendship.following && !shown.friendship.outgoingRequest) {
+  if (shown.cleared === true) {
     return { ok: true, status: res.status, body, failure: null };
   }
   return { ok: false, status: res.status, body, failure: 'failed', ignored: true };
